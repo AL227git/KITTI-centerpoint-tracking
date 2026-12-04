@@ -1,39 +1,75 @@
-# Independent CenterPoint for KITTI
+# Independent CenterPoint-Style LiDAR 3D Object Detection on KITTI: Performance Analysis by Distance, Point Density, and Occlusion
 
-A from-scratch, CenterPoint-style LiDAR 3D object detector for the [KITTI 3D Object Detection benchmark](https://www.cvlibs.net/datasets/kitti/eval_3dobject.php).
+CenterPoint-style LiDAR 3D object detector for the
+[KITTI 3D Object Detection benchmark](https://www.cvlibs.net/datasets/kitti/eval_3dobject.php).
 
-This README is a public, step-by-step guide for setting up the project, preparing KITTI, training the detector, inspecting outputs, and reproducing the evaluation workflow. Commands use paths relative to the repository root; they do not depend on the original developer's computer.
+This document has two parts:
+
+- **Part I: Research Presentation** describes the method, experiment, and results.
+- **Part II: Installation and Reproduction** is a step-by-step guide to set up, train, and evaluate.
 
 ## Contents
 
-- [What this project does](#what-this-project-does)
-- [Repository layout](#repository-layout)
-- [Requirements](#requirements)
-- [1. Get the repository](#1-get-the-repository)
-- [2. Create the Python environment](#2-create-the-python-environment)
-- [3. Download and prepare KITTI](#3-download-and-prepare-kitti)
-- [4. Check the dataset and project](#4-check-the-dataset-and-project)
-- [5. Train the model](#5-train-the-model)
-- [6. Find checkpoints and training logs](#6-find-checkpoints-and-training-logs)
-- [7. Run inference and evaluation](#7-run-inference-and-evaluation)
-- [8. Inspect the reported results](#8-inspect-the-reported-results)
-- [Configuration reference](#configuration-reference)
-- [Troubleshooting](#troubleshooting)
-- [Limitations and evaluation notes](#limitations-and-evaluation-notes)
+**Part I: Research Presentation**
+1. [Abstract](#1-abstract)
+2. [Research objectives](#2-research-objectives)
+3. [Model architecture and methodology](#3-model-architecture-and-methodology)
+4. [KITTI dataset and class distribution](#4-kitti-dataset-and-class-distribution)
+5. [Experimental configuration](#5-experimental-configuration)
+6. [Detection results](#6-detection-results)
+7. [Heading estimation results](#7-heading-estimation-results)
+8. [Training and validation loss analysis](#8-training-and-validation-loss-analysis)
+9. [Discussion and limitations](#9-discussion-and-limitations)
+10. [Conclusion](#10-conclusion)
+11. [Research figures and references](#11-research-figures-and-references)
 
-## What this project does
+**Part II: Installation and Reproduction**
 
-The detector processes LiDAR point clouds and predicts 3D bounding boxes for three KITTI classes:
+12. [Repository structure](#12-repository-structure)
+13. [Hardware and software requirements](#13-hardware-and-software-requirements)
+14. [Clone the repository](#14-clone-the-repository)
+15. [Install Python and PyTorch](#15-install-python-and-pytorch)
+16. [Download and prepare KITTI](#16-download-and-prepare-kitti)
+17. [Verify the dataset](#17-verify-the-dataset)
+18. [Train the model](#18-train-the-model)
+19. [Resume training](#19-resume-training)
+20. [Run inference](#20-run-inference)
+21. [Evaluate predictions](#21-evaluate-predictions)
+22. [View checkpoints and results](#22-view-checkpoints-and-results)
+23. [Troubleshooting](#23-troubleshooting)
 
-| Class | Internal class ID |
-|---|---:|
-| Car | 0 |
-| Pedestrian | 1 |
-| Cyclist | 2 |
+---
 
-The processing pipeline is:
+# Part I: Research Presentation
 
-1. Load a KITTI Velodyne point cloud and its annotations/calibration.
+## 1. Abstract
+
+This project is an independent, from-scratch implementation of a CenterPoint-style
+LiDAR 3D object detector for the KITTI 3D Object Detection dataset. The detector
+voxelizes a LiDAR point cloud, encodes voxels into features, builds a bird's-eye-view
+(BEV) representation, and predicts object-centre heatmaps with 3D box attributes for
+three classes: Car, Pedestrian, and Cyclist.
+
+Evaluation uses a fixed validation subset and a custom 101-point interpolated AP
+evaluator, broken down by object distance, LiDAR point count, and occlusion. The
+results show strong performance on nearby, densely observed objects and a steep drop
+for distant, sparse, or occluded ones. Pedestrian heading estimation is a notable
+weakness. The reported numbers are **not** official KITTI benchmark scores.
+
+## 2. Research objectives
+
+1. Implement a CenterPoint-style 3D detector end to end, independently of the
+   official CenterPoint codebase.
+2. Train and evaluate it on KITTI using a fixed, reproducible validation split.
+3. Analyse how detection quality depends on distance, point density, and occlusion.
+4. Measure heading (orientation) accuracy per class.
+5. Provide a reproducible workflow that others can run from the repository root.
+
+## 3. Model architecture and methodology
+
+Processing pipeline:
+
+1. Load a KITTI Velodyne point cloud with its annotations and calibration.
 2. Convert labels into the project's LiDAR-coordinate box representation.
 3. Divide the point cloud into voxels.
 4. Encode points into voxel features.
@@ -41,11 +77,209 @@ The processing pipeline is:
 6. Predict object-centre heatmaps and 3D box attributes.
 7. Decode predictions and evaluate them on a fixed validation subset.
 
-The implementation is CenterPoint-style; it is an independent implementation rather than the official CenterPoint codebase.
+Code organisation: `models/` (voxelization, encoders, BEV backbone, detector head),
+`training/` (target assignment, losses, trainer), `evaluation/` (KITTI and custom
+metrics).
 
-## Repository layout
+**Coordinate conventions.** The project uses LiDAR coordinates (X forward, Y left,
+Z up). KITTI camera coordinates are X right, Y down, Z forward. Coordinate and
+heading conventions must stay consistent through label conversion, target
+generation, prediction decoding, and evaluation.
 
-Run commands from the top-level project directory (the directory containing `README.md`).
+## 4. KITTI dataset and class distribution
+
+The project uses the **KITTI 3D Object Detection** dataset (not KITTI-360), with
+Velodyne point clouds, calibration, and labels. Detected classes:
+
+| Class | Internal class ID |
+|---|---:|
+| Car | 0 |
+| Pedestrian | 1 |
+| Cyclist | 2 |
+
+Class imbalance is an important factor when interpreting results.
+
+> Fill in from `figures/class_imbalance.png` and
+> `figures/class_distribution_percentage.png`.
+
+![Class imbalance](figures/class_imbalance.png)
+![Class distribution](figures/class_distribution_percentage.png)
+
+The official KITTI test split has no public 3D labels, so all local evaluation uses
+a held-out validation subset stored in `results/baseline/validation_indices.pt`.
+
+## 5. Experimental configuration
+
+**Training configuration (Car-focused run)**
+
+| Setting | Value |
+|---|---:|
+| Maximum epochs | 30 |
+| Batch size | 1 |
+| Optimizer | AdamW |
+| Learning rate | `3e-5` |
+| Weight decay | `5e-4` |
+| Gradient clipping | `1.0` |
+| Precision | FP32 |
+| DataLoader workers | 2 |
+| Maximum voxels | 60,000 |
+| AP evaluation interval | Every epoch |
+| Early-stopping patience | 5 epochs |
+| Minimum AP improvement | `0.001` |
+
+Best checkpoint selection: validation Car AP, with mAP as tie-breaker.
+
+**Voxelization (`configs/kitti.yaml`)**
+
+| Parameter | Value |
+|---|---|
+| Voxel size | `(0.05, 0.05, 0.1)` |
+| Point-cloud range | `(-1, -40, -3, 70.4, 40, 1)` |
+| Maximum points per voxel | `5` |
+| Maximum voxels | `60,000` |
+| Input point features | `4` |
+
+**Development hardware:** Windows 11 with WSL2/Ubuntu 22.04, NVIDIA GeForce
+RTX 5070 (12 GB), Python 3.11, PyTorch 2.x, CUDA 12.8.
+
+## 6. Detection results
+
+All AP values below come from this project's **custom 101-point interpolated AP
+evaluator**, not official KITTI benchmark AP.
+
+### 6.1 AP by distance
+
+| Distance | Car | Pedestrian | Cyclist |
+|---|---:|---:|---:|
+| 0–20 m | 40.2% | 49.6% | 45.9% |
+| 20–40 m | 6.8% | 8.9% | 24.5% |
+| 40–60 m | 0.0% | 0.0% | 1.1% |
+| 60 m+ | 0.0% | 0.0% | 0.0% |
+
+![AP by distance](figures/ap_by_distance.png)
+![Recall by distance](figures/recall_by_distance.png)
+
+### 6.2 AP by LiDAR point density
+
+Point count refers to LiDAR points inside the ground-truth box.
+
+| Point count | Car | Pedestrian | Cyclist |
+|---|---:|---:|---:|
+| 0–5 | 0.0% | 0.0% | 0.0% |
+| 6–15 | 0.0% | 0.0% | 0.2% |
+| 16–50 | 0.0% | 2.2% | 10.3% |
+| 51+ | 28.2% | 52.0% | 45.2% |
+
+![AP by points](figures/ap_by_points.png)
+![Recall by points](figures/recall_by_points.png)
+
+### 6.3 AP by occlusion
+
+| Occlusion level | Car | Pedestrian | Cyclist |
+|---|---:|---:|---:|
+| TODO | TODO | TODO | TODO |
+
+> Fill in from `figures/ap_by_occlusion.png`.
+
+![AP by occlusion](figures/ap_by_occlusion.png)
+![Recall by occlusion](figures/recall_by_occlusion.png)
+
+## 7. Heading estimation results
+
+Heading error on matched detections:
+
+| Class | Mean absolute error | Median absolute error |
+|---|---:|---:|
+| Car | 5.18° | 1.86° |
+| Pedestrian | 52.55° | 20.01° |
+| Cyclist | 8.44° | 3.74° |
+
+Car and Cyclist headings are estimated well, with median errors under 4°.
+Pedestrian heading is a clear weakness: the large gap between mean (52.55°) and
+median (20.01°) suggests a heavy tail of large errors, which may include
+front/back (180°) flips. This interpretation has not been verified against the
+per-sample errors.
+
+![Heading error](figures/heading_error.png)
+![Heading accuracy within 5°, 10°, 20°](figures/heading_accuracy.png)
+
+## 8. Training and validation loss analysis
+
+![Training and validation loss](figures/training_loss.png)
+
+The plot shows training and validation loss over the recorded run. Lower training
+loss alone does not imply better detection, so loss should be read together with
+the per-epoch validation AP in `training_history.csv`.
+
+> **Note:** the supplied plot covers approximately 48 epochs, whereas the documented
+> command in [Section 18](#18-train-the-model) is a 30-epoch run. Check the original
+> run's configuration or log before attributing the plot to that command.
+
+TODO: add the epoch of the best checkpoint, final train/validation loss, and
+best validation Car AP from `training_history.csv`.
+
+## 9. Discussion and limitations
+
+**Observations**
+
+- Performance is strongest for nearby objects (0–20 m) and objects with 51+ LiDAR
+  points, and falls sharply beyond 20 m and below 50 points.
+- Distant objects beyond 40 m are almost never detected for any class.
+- Cyclists hold up better at 20–40 m (24.5%) than Cars (6.8%) or Pedestrians (8.9%).
+- Pedestrian heading estimation is weak.
+
+**Limitations**
+
+- The AP-by-distance, point-count, and occlusion charts use a custom evaluator.
+  They are not official KITTI leaderboard scores.
+- The supplied artifacts do not provide one verified aggregate official KITTI 3D AP
+  or mAP, so none is claimed here.
+- Official KITTI test labels are hidden. Use a held-out labelled validation split
+  for local comparisons.
+- Class imbalance affects Pedestrian and Cyclist statistics.
+- The training-loss plot and the documented training command may not correspond
+  to the same run (see Section 8).
+- This is a research implementation, not a production-ready autonomous-driving system.
+
+## 10. Conclusion
+
+The project delivers a working, independent CenterPoint-style detector for KITTI
+with a reproducible training workflow and a fixed validation split. Results show
+reliable detection of near, well-observed objects and accurate Car and Cyclist
+headings, while sparse, distant, and occluded objects, and Pedestrian orientation,
+remain open problems. Natural next steps are an official-protocol KITTI evaluation,
+sparsity-aware improvements for distant objects, and better pedestrian heading
+handling.
+
+## 11. Research figures and references
+
+| Figure | What it shows |
+|---|---|
+| `figures/training_loss.png` | Training and validation loss over the recorded run |
+| `figures/ap_by_distance.png` | Custom AP by object distance |
+| `figures/ap_by_points.png` | Custom AP by LiDAR points in the ground-truth box |
+| `figures/ap_by_occlusion.png` | Custom AP by occlusion |
+| `figures/recall_by_distance.png` | Recall by distance |
+| `figures/recall_by_points.png` | Recall by point count |
+| `figures/recall_by_occlusion.png` | Recall by occlusion |
+| `figures/heading_error.png` | Mean and median heading error on matched detections |
+| `figures/heading_accuracy.png` | Heading accuracy within 5°, 10°, and 20° |
+| `figures/class_imbalance.png` | Labelled objects per class |
+| `figures/class_distribution_percentage.png` | Percentage of labels per class |
+| `figures/lidar_visualizations/` | Selected LiDAR scenes, detections, false positives, misses |
+
+**References**
+
+- [KITTI Vision Benchmark Suite: 3D Object Detection](https://www.cvlibs.net/datasets/kitti/eval_3dobject.php)
+- [PyTorch: Local Installation](https://pytorch.org/get-started/locally/)
+
+---
+
+# Part II: Installation and Reproduction
+
+## 12. Repository structure
+
+Run commands from the top-level project directory (the one containing `README.md`).
 
 ```text
 CenterPoint-KITTI/
@@ -83,105 +317,81 @@ CenterPoint-KITTI/
 └── README.md
 ```
 
-Some directories (such as `checkpoints/`, voxel caches, and generated evaluation outputs) are created when you run the corresponding workflows. The KITTI dataset itself must be downloaded separately.
+Directories such as `checkpoints/`, voxel caches, and generated evaluation outputs
+are created when you run the corresponding workflows. KITTI itself must be
+downloaded separately.
 
-## Requirements
-
-The original development environment was:
+## 13. Hardware and software requirements
 
 - Python 3.11
-- PyTorch 2.x
-- CUDA-enabled PyTorch build (CUDA 12.8 was used in the development environment)
+- PyTorch 2.x with a CUDA-enabled build (CUDA 12.8 in the development environment)
 - NVIDIA GPU for practical training
 - Conda or another Python environment manager
 
-The original machine used Windows 11 with WSL2/Ubuntu 22.04 and an NVIDIA GeForce RTX 5070 (12 GB). This is the development setup, not a requirement that every user own the same GPU. CPU execution may be useful for checks, but full training will be substantially slower.
+The development machine (Windows 11 + WSL2/Ubuntu 22.04, RTX 5070 12 GB) is an
+example, not a requirement. CPU execution may be useful for checks, but full
+training will be much slower.
 
-Install a PyTorch build compatible with your operating system, Python version, and NVIDIA driver. Use the official [PyTorch installation selector](https://pytorch.org/get-started/locally/) rather than assuming that every system should install the same CUDA wheel.
-
-## 1. Get the repository
-
-Clone the repository using its Git URL:
+## 14. Clone the repository
 
 ```bash
 git clone <REPOSITORY_URL>
 cd CenterPoint-KITTI
-```
-
-Replace `<REPOSITORY_URL>` with the clone URL shown on the repository's hosting page. If you downloaded a ZIP instead, extract it and open a terminal in the extracted `CenterPoint-KITTI` directory.
-
-Check that you are in the project root:
-
-```bash
 ls
 ```
 
-You should see `README.md`, `pyproject.toml`, and folders such as `datasets/`, `models/`, `scripts/`, and `training/`.
+Replace `<REPOSITORY_URL>` with the clone URL from the hosting page. If you
+downloaded a ZIP, extract it and open a terminal in the `CenterPoint-KITTI`
+directory. You should see `README.md`, `pyproject.toml`, and folders such as
+`datasets/`, `models/`, `scripts/`, and `training/`.
 
-## 2. Create the Python environment
-
-Create and activate a Python 3.11 Conda environment:
+## 15. Install Python and PyTorch
 
 ```bash
 conda create -n centerpoint-kitti python=3.11 -y
 conda activate centerpoint-kitti
 ```
 
-Install PyTorch for your machine using the command generated by the [official PyTorch selector](https://pytorch.org/get-started/locally/).
-
-Then, from the repository root, install the project and its declared dependencies:
+Install PyTorch using the command from the
+[official PyTorch selector](https://pytorch.org/get-started/locally/), then install
+the project:
 
 ```bash
 python -m pip install --upgrade pip
 python -m pip install -e .
 ```
 
-If editable installation reports that the project does not declare installable dependencies or a build configuration, inspect `pyproject.toml` and install the dependencies listed there. Do not install a different PyTorch/CUDA build over the compatible build you selected above.
+If editable installation reports missing dependency or build configuration,
+inspect `pyproject.toml` and install the listed dependencies. Do not overwrite the
+compatible PyTorch/CUDA build you selected.
 
-Verify Python and PyTorch:
+Verify the installation:
 
 ```bash
 python --version
 python -c "import torch; print('PyTorch:', torch.__version__); print('CUDA available:', torch.cuda.is_available()); print('GPU:', torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'CPU')"
 ```
 
-If CUDA is unavailable, resolve the PyTorch/driver installation before attempting GPU training.
+If CUDA is unavailable, fix the PyTorch/driver installation before GPU training.
 
-## 3. Download and prepare KITTI
+## 16. Download and prepare KITTI
 
-Download the **KITTI 3D Object Detection** data from the [official KITTI benchmark page](https://www.cvlibs.net/datasets/kitti/eval_3dobject.php). This project uses the KITTI Object Detection dataset, not KITTI-360.
-
-For training and validation, obtain these training components:
+Download the **KITTI 3D Object Detection** data from the
+[official benchmark page](https://www.cvlibs.net/datasets/kitti/eval_3dobject.php).
+Training and validation need:
 
 - Velodyne point clouds
 - Camera calibration files
 - Training labels
-- Left colour images (`image_2`) if you want to use the image files or the project's visualisation tools
-
-The expected directory layout is:
-
-```text
-data/
-└── kitti/
-    ├── training/
-    │   ├── calib/
-    │   ├── image_2/
-    │   ├── label_2/
-    │   └── velodyne/
-    └── testing/                  # Optional for unlabeled test-set inference
-        ├── calib/
-        ├── image_2/
-        └── velodyne/
-```
-
-Create the directories if needed:
+- Left colour images (`image_2`), optional, for image files and visualisation tools
 
 ```bash
 mkdir -p data/kitti/training/{calib,image_2,label_2,velodyne}
 mkdir -p data/kitti/testing/{calib,image_2,velodyne}
 ```
 
-Extract or copy the downloaded files into the matching folders. Keep each frame's file stem aligned across folders. For example, frame `000123` should have files such as:
+Extract the files into the matching folders. File stems must align across folders,
+for example frame `000123`:
 
 ```text
 training/velodyne/000123.bin
@@ -190,13 +400,13 @@ training/calib/000123.txt
 training/image_2/000123.png
 ```
 
-The test split does not provide public 3D ground-truth labels. Do not create fake `label_2` files for the test split. Keep the original test data separate from training and validation data.
+The test split has no public 3D labels. Do not create fake `label_2` files for it,
+and keep it separate from training and validation data.
 
-**Important:** Do not upload KITTI data to this Git repository unless you have confirmed that redistribution is permitted. Keep the dataset on your local machine and add it to `.gitignore`.
+**Important:** do not upload KITTI data to this repository unless you have
+confirmed redistribution is permitted. Keep it local and add it to `.gitignore`.
 
-## 4. Check the dataset and project
-
-First, confirm that the required training folders and validation split exist:
+## 17. Verify the dataset
 
 ```bash
 test -d data/kitti/training/velodyne && echo "LiDAR folder found"
@@ -205,54 +415,18 @@ test -d data/kitti/training/calib && echo "Calibration folder found"
 test -f results/baseline/validation_indices.pt && echo "Validation split found"
 ```
 
-The fixed validation indices are stored at:
-
-```text
-results/baseline/validation_indices.pt
-```
-
-Keeping this split unchanged is important when comparing experiments.
-
-Run the dataset checker:
+Keep the fixed split `results/baseline/validation_indices.pt` unchanged when
+comparing experiments.
 
 ```bash
-python scripts/check_dataset.py --help
-```
-
-Review the available arguments, then run the checker with the dataset-root argument supported by your checkout. The expected dataset root is `data/kitti`.
-
-Check the available training options:
-
-```bash
+python scripts/check_dataset.py --help   # then run with the dataset-root argument; root is data/kitti
 python scripts/train.py --help
-```
-
-Run the project's tests:
-
-```bash
 pytest
 ```
 
-If the test suite reports missing optional dependencies, install the dependencies declared by the project before proceeding.
+If tests report missing optional dependencies, install those declared by the project.
 
-## 5. Train the model
-
-The documented Car-focused training configuration is:
-
-| Setting | Value |
-|---|---:|
-| Maximum epochs | 30 |
-| Batch size | 1 |
-| Optimizer | AdamW |
-| Learning rate | `3e-5` |
-| Weight decay | `5e-4` |
-| Gradient clipping | `1.0` |
-| Precision | FP32 |
-| DataLoader workers | 2 |
-| Maximum voxels | 60,000 |
-| AP evaluation interval | Every epoch |
-| Early-stopping patience | 5 epochs |
-| Minimum AP improvement | `0.001` |
+## 18. Train the model
 
 Start a fresh experiment from the repository root:
 
@@ -273,21 +447,16 @@ python scripts/train.py \
     --eval-ap-every 1
 ```
 
-This command uses repository-relative paths and does not depend on the original developer's home directory.
-
 ### Optional voxel cache
 
-The development workflow used cached voxelization at:
+The development workflow used a cache at `data/kitti/voxel_cache_60000/`. A cache
+must match the voxel size, point-cloud range, maximum points per voxel, and other
+voxelization settings. Never reuse one built with different settings. The
+cache-generation command is not specified here, so check the preprocessing utility
+in your checkout before using `--voxel-cache`. If you have no compatible cache,
+omit the argument.
 
-```text
-data/kitti/voxel_cache_60000/
-```
-
-A voxel cache must match the voxel size, point-cloud range, maximum points per voxel, and other voxelization settings. Do not reuse a cache created with different settings. The cache-generation command is not specified in this guide; check the preprocessing/cache utility included in your checkout before using the optional `--voxel-cache` training argument. If you do not have a compatible cache, omit that argument.
-
-### Resume training
-
-To resume a compatible run, use its latest checkpoint:
+## 19. Resume training
 
 ```bash
 python scripts/train.py \
@@ -296,11 +465,42 @@ python scripts/train.py \
     --output checkpoints/car_v3
 ```
 
-When resuming, retain the same architecture and compatible training configuration. If you change model architecture or incompatible voxel settings, start a new experiment directory rather than trying to load an incompatible checkpoint.
+Keep the same architecture and a compatible training configuration. If you change
+the architecture or voxel settings, start a new experiment directory.
 
-## 6. Find checkpoints and training logs
+## 20. Run inference
 
-Training outputs are written under the directory supplied with `--output`. With the example command, this is:
+Display the options supported by your checkout:
+
+```bash
+python scripts/inference.py --help
+python scripts/visualize.py --help
+```
+
+Use the best checkpoint:
+
+```text
+checkpoints/car_v3/centerpoint_best.pth
+```
+
+Use the testing split only for prediction generation, since its labels are hidden.
+Example KITTI-format predictions from a previous run are in
+`results/predictions/car_v3/`. They are examples, not a substitute for running
+inference with your own checkpoint.
+
+## 21. Evaluate predictions
+
+```bash
+python scripts/evaluate.py --help
+```
+
+Take the exact options from this output; this guide deliberately does not invent
+undocumented flags. Evaluate only against labelled data (the fixed validation
+split). Results from the project's custom evaluator are not official KITTI scores.
+
+## 22. View checkpoints and results
+
+Training outputs are written under `--output`:
 
 ```text
 checkpoints/car_v3/
@@ -315,166 +515,43 @@ checkpoints/car_v3/
 
 | Output | Meaning |
 |---|---|
-| `centerpoint_best.pth` | Checkpoint with the best validation Car AP |
-| `centerpoint_last.pth` | Most recently completed checkpoint; use for compatible resuming |
-| `centerpoint_N.pth` | Checkpoint saved after epoch N |
-| `training_history.csv` | Per-epoch training/validation metrics and learning rate |
+| `centerpoint_best.pth` | Best validation Car AP |
+| `centerpoint_last.pth` | Most recent checkpoint; use for resuming |
+| `centerpoint_N.pth` | Checkpoint after epoch N |
+| `training_history.csv` | Per-epoch metrics and learning rate |
 | `ap_evaluations/` | Per-epoch evaluation outputs |
-
-View the training history:
 
 ```bash
 column -s, -t < checkpoints/car_v3/training_history.csv | less -S
 ```
 
-Or open `checkpoints/car_v3/training_history.csv` in a spreadsheet application.
+Training may stop before the maximum epoch because early stopping is enabled.
+Charts and LiDAR visualisations are in `figures/` (see Section 11).
 
-Training may stop before the maximum epoch count because early stopping is enabled. The best checkpoint is selected by validation Car AP, with mAP used as a tie-breaker.
-
-## 7. Run inference and evaluation
-
-The repository includes these scripts:
-
-- `scripts/inference.py` — prediction generation
-- `scripts/evaluate.py` — evaluation
-- `scripts/visualize.py` — visualisation
-
-The exact command-line options should be taken from the version of the scripts in the repository. Display them before running:
-
-```bash
-python scripts/inference.py --help
-python scripts/evaluate.py --help
-python scripts/visualize.py --help
-```
-
-Use the best checkpoint for evaluation or prediction:
-
-```text
-checkpoints/car_v3/centerpoint_best.pth
-```
-
-Use the testing split only for prediction generation unless you have a separate source of labels. Since KITTI's official test labels are not public, test-set predictions cannot be locally scored against the hidden ground truth.
-
-The project includes example KITTI-format predictions under:
-
-```text
-results/predictions/car_v3/
-```
-
-These are examples from a previous run, not a substitute for running inference with your own trained checkpoint.
-
-## 8. Inspect the reported results
-
-The `figures/` directory contains charts and selected LiDAR visualisations from the supplied experiment. Paths below are relative to the repository root.
-
-| Figure | What it shows |
-|---|---|
-| `figures/training_loss.png` | Training and validation loss over the recorded run |
-| `figures/ap_by_distance.png` | Custom AP grouped by object distance |
-| `figures/ap_by_points.png` | Custom AP grouped by LiDAR points inside ground-truth boxes |
-| `figures/ap_by_occlusion.png` | Custom AP grouped by occlusion |
-| `figures/recall_by_distance.png` | Recall grouped by distance |
-| `figures/recall_by_points.png` | Recall grouped by point count |
-| `figures/recall_by_occlusion.png` | Recall grouped by occlusion |
-| `figures/heading_error.png` | Mean and median heading error on matched detections |
-| `figures/heading_accuracy.png` | Heading accuracy within 5°, 10°, and 20° |
-| `figures/class_imbalance.png` | Number of labelled objects per class |
-| `figures/class_distribution_percentage.png` | Percentage of labels per class |
-| `figures/lidar_visualizations/` | Selected LiDAR scenes, detections, false positives, and missed objects |
-
-### Summary of the supplied experiment
-
-The provided figures report custom 101-point interpolated AP from this project's evaluator, not official KITTI benchmark AP.
-
-**Custom AP by distance**
-
-| Distance | Car | Pedestrian | Cyclist |
-|---|---:|---:|---:|
-| 0–20 m | 40.2% | 49.6% | 45.9% |
-| 20–40 m | 6.8% | 8.9% | 24.5% |
-| 40–60 m | 0.0% | 0.0% | 1.1% |
-| 60 m+ | 0.0% | 0.0% | 0.0% |
-
-**Custom AP by LiDAR point count inside the ground-truth box**
-
-| Point count | Car | Pedestrian | Cyclist |
-|---|---:|---:|---:|
-| 0–5 | 0.0% | 0.0% | 0.0% |
-| 6–15 | 0.0% | 0.0% | 0.2% |
-| 16–50 | 0.0% | 2.2% | 10.3% |
-| 51+ | 28.2% | 52.0% | 45.2% |
-
-**Heading error on matched detections**
-
-| Class | Mean absolute error | Median absolute error |
-|---|---:|---:|
-| Car | 5.18° | 1.86° |
-| Pedestrian | 52.55° | 20.01° |
-| Cyclist | 8.44° | 3.74° |
-
-The experiment performs best on nearby objects and objects with more LiDAR points. Performance decreases substantially for distant, sparse, or occluded objects. Pedestrian heading estimation is a notable weakness in the supplied results.
-
-## Configuration reference
-
-The main configuration file is:
-
-```text
-configs/kitti.yaml
-```
-
-The documented voxelization configuration is:
-
-| Parameter | Value |
-|---|---|
-| Voxel size | `(0.05, 0.05, 0.1)` |
-| Point-cloud range | `(-1, -40, -3, 70.4, 40, 1)` |
-| Maximum points per voxel | `5` |
-| Maximum voxels | `60,000` |
-| Input point features | `4` |
-
-The project uses LiDAR coordinates with X forward, Y left, and Z up. KITTI camera coordinates use X right, Y down, and Z forward. Coordinate and heading conventions must remain consistent through label conversion, target generation, prediction decoding, and evaluation.
-
-## Troubleshooting
+## 23. Troubleshooting
 
 **The dataset checker cannot find files**
-
-- Confirm that you are running commands from the repository root.
-- Check that KITTI files are inside `data/kitti/training/` and not nested inside an additional extracted directory.
-- Confirm that each frame's point cloud, label, and calibration files use matching numeric file names.
+- Run commands from the repository root.
+- Make sure files are directly in `data/kitti/training/`, not in an extra nested folder.
+- Confirm point cloud, label, and calibration files share matching numeric names.
 
 **The fixed validation split is missing**
-
-- Confirm that `results/baseline/validation_indices.pt` is present in your checkout.
-- If it is not included, do not silently create a different split and compare its metrics with the supplied results. Create and document a new split using the project's supported split workflow.
+- Confirm `results/baseline/validation_indices.pt` is in your checkout.
+- If not, do not silently create a different split and compare it with the supplied
+  results. Create and document a new split using the project's supported workflow.
 
 **CUDA is unavailable**
-
-- Check `nvidia-smi` (on an NVIDIA system).
-- Confirm that the installed PyTorch build supports the CUDA runtime appropriate for your driver.
-- Reinstall PyTorch using the official selector if the build and system are incompatible.
+- Check `nvidia-smi` on NVIDIA systems.
+- Confirm the PyTorch build supports the CUDA runtime for your driver.
+- Reinstall PyTorch with the official selector if they are incompatible.
 
 **A checkpoint fails to load**
-
-- Confirm that it belongs to this model implementation.
-- Confirm that the architecture and relevant configuration match the checkpoint's training run.
+- Confirm it belongs to this model implementation.
+- Confirm architecture and configuration match the checkpoint's training run.
 - Start a new experiment after incompatible architecture changes.
 
 **Validation loss and AP do not improve**
-
-- Review both training and validation metrics; lower training loss alone does not mean better detection.
+- Review both training and validation metrics; lower training loss alone does not
+  mean better detection.
 - Keep the validation split and evaluation settings fixed.
-- Check class imbalance, object distance, point density, and occlusion when interpreting results.
-
-## Limitations and evaluation notes
-
-- The supplied AP-by-distance, AP-by-point-count, and AP-by-occlusion charts use the project's custom 101-point interpolated evaluator. They are not official KITTI leaderboard scores.
-- The supplied artifacts do not provide one verified aggregate official KITTI 3D AP or mAP result. This guide therefore does not claim one.
-- The official KITTI test split has no publicly available 3D labels. Use a held-out labelled validation split for local comparisons.
-- The supplied training-loss plot covers approximately 48 epochs, while the example training command above documents a 30-epoch run. Check the original run's configuration/log before claiming the plot was produced by the example command.
-- The exact inference/evaluation CLI options and voxel-cache creation command should be checked against the scripts in the repository; this guide deliberately does not invent undocumented flags.
-- The model is a research implementation and is not presented as a production-ready autonomous-driving system.
-
-## Acknowledgements and references
-
-- [KITTI Vision Benchmark Suite — 3D Object Detection](https://www.cvlibs.net/datasets/kitti/eval_3dobject.php): dataset downloads, benchmark information, and evaluation details.
-- [PyTorch — Local Installation](https://pytorch.org/get-started/locally/): select a compatible PyTorch installation for your system.
+- Check class imbalance, distance, point density, and occlusion when interpreting results.
