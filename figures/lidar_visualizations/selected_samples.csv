@@ -1,0 +1,7 @@
+reason,sample_id,index,gt,pred,matched,fp,fn,Car_gt,Car_pred,Car_matched,Car_fp,Car_fn,Pedestrian_gt,Pedestrian_pred,Pedestrian_matched,Pedestrian_fp,Pedestrian_fn,Cyclist_gt,Cyclist_pred,Cyclist_matched,Cyclist_fp,Cyclist_fn
+car_example,001412,1412,13,8,8,0,5,12,8,8,0,4,0,0,0,0,0,1,0,0,0,1
+pedestrian_example,005617,5617,12,13,11,2,1,1,0,0,0,1,11,13,11,2,0,0,0,0,0,0
+cyclist_example,004426,4426,8,6,4,2,4,5,2,1,1,4,0,1,0,1,0,3,3,3,0,0
+most_missed_objects,003219,3219,20,13,3,10,17,19,12,2,10,17,0,0,0,0,0,1,1,1,0,0
+most_false_positives,006937,6937,9,18,7,11,2,1,2,0,2,1,8,14,7,7,1,0,2,0,2,0
+multi_class_scene,004747,4747,20,13,8,5,12,4,1,0,1,4,13,9,7,2,6,3,3,1,2,2

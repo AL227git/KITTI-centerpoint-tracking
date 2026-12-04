@@ -1,0 +1,46 @@
+dataset:
+  name: kitti
+  root: data/kitti
+  split: training
+  point_cloud_range:
+  - -1.0
+  - -40.0
+  - -3.0
+  - 70.4
+  - 40.0
+  - 1.0
+  point_features: 4
+model:
+  name: centerpoint
+  num_classes: 3
+  class_names:
+  - Car
+  - Pedestrian
+  - Cyclist
+  voxel_size:
+  - 0.05
+  - 0.05
+  - 0.1
+  downsample: 2
+  voxel_channels: 64
+  bev_channels: 128
+  max_voxels: 60000
+  max_points: 5
+training:
+  batch_size: 1
+  num_workers: 2
+  precision: fp32
+  seed: 42
+  learning_rate: 3.0e-05
+  gradient_clip_norm: 1.0
+  epochs: 30
+evaluation:
+  score_threshold: 0.2
+  topk: 100
+  iou_thresholds:
+    Car: 0.7
+    Pedestrian: 0.5
+    Cyclist: 0.5
+profiling:
+  warmup_iterations: 20
+  measured_iterations: 100

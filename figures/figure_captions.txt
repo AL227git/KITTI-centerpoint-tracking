@@ -1,0 +1,41 @@
+class_imbalance.png
+Number of labelled Car, Pedestrian, and Cyclist objects in the KITTI training set.
+
+class_distribution_percentage.png
+Percentage of all labelled training objects belonging to each class.
+
+training_loss.png
+Training and validation loss across completed epochs. The vertical axis uses a logarithmic scale to make early high-loss values and later lower-loss values visible together. Values are reconstructed from the supplied training history CSV.
+
+ap_by_points.png
+Custom 101-point interpolated AP from the project's evaluator; this is not official KITTI AP. The vertical axis represents AP; the horizontal axis represents separate points categories. Labels above bars show metric value and ground-truth count (n).
+
+recall_by_points.png
+Recall calculated as true positives divided by ground-truth objects in each stratum. The vertical axis represents recall; the horizontal axis represents separate points categories. Labels above bars show metric value and ground-truth count (n).
+
+ap_by_distance.png
+Custom 101-point interpolated AP from the project's evaluator; this is not official KITTI AP. The vertical axis represents AP; the horizontal axis represents separate distance categories. Labels above bars show metric value and ground-truth count (n).
+
+recall_by_distance.png
+Recall calculated as true positives divided by ground-truth objects in each stratum. The vertical axis represents recall; the horizontal axis represents separate distance categories. Labels above bars show metric value and ground-truth count (n).
+
+ap_by_occlusion.png
+Custom 101-point interpolated AP from the project's evaluator; this is not official KITTI AP. The vertical axis represents AP; the horizontal axis represents separate occlusion categories. Labels above bars show metric value and ground-truth count (n).
+
+recall_by_occlusion.png
+Recall calculated as true positives divided by ground-truth objects in each stratum. The vertical axis represents recall; the horizontal axis represents separate occlusion categories. Labels above bars show metric value and ground-truth count (n).
+
+heading_error.png
+Mean and median absolute directed yaw errors for matched detections. Errors are measured in degrees; smaller values indicate more accurate heading estimates.
+
+heading_accuracy.png
+Grouped bar chart showing the percentage of matched detections with absolute directed heading error within 5, 10, and 20 degrees. Each bar represents a separate angular threshold; no continuous relationship is implied.
+
+gpu_utilization.png
+GPU telemetry sampled approximately once per second. Vertical axis: GPU utilization (%). These are measurements during the recorded capture period, not a general hardware specification.
+
+gpu_memory.png
+GPU telemetry sampled approximately once per second. Vertical axis: GPU memory used (MiB). These are measurements during the recorded capture period, not a general hardware specification.
+
+gpu_power.png
+GPU telemetry sampled approximately once per second. Vertical axis: GPU power draw (W). These are measurements during the recorded capture period, not a general hardware specification.

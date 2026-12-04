@@ -1,0 +1,9 @@
+Dataset statistics used for the experiment
+
+split: training
+frames: 7481
+total_lidar_points: 891919836
+mean_points_per_frame: 119224.68
+median_points_per_frame: 120229.0
+total_labeled_objects: 34856
+mean_objects_per_frame: 4.659
