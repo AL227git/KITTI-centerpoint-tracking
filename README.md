@@ -99,9 +99,6 @@ Velodyne point clouds, calibration, and labels. Detected classes:
 
 Class imbalance is an important factor when interpreting results.
 
-> Fill in from `figures/class_imbalance.png` and
-> `figures/class_distribution_percentage.png`.
-
 ![Class imbalance](figures/class_imbalance.png)
 ![Class distribution](figures/class_distribution_percentage.png)
 
@@ -175,12 +172,6 @@ Point count refers to LiDAR points inside the ground-truth box.
 
 ### 6.3 AP by occlusion
 
-| Occlusion level | Car | Pedestrian | Cyclist |
-|---|---:|---:|---:|
-| TODO | TODO | TODO | TODO |
-
-> Fill in from `figures/ap_by_occlusion.png`.
-
 ![AP by occlusion](figures/ap_by_occlusion.png)
 ![Recall by occlusion](figures/recall_by_occlusion.png)
 
@@ -210,13 +201,6 @@ per-sample errors.
 The plot shows training and validation loss over the recorded run. Lower training
 loss alone does not imply better detection, so loss should be read together with
 the per-epoch validation AP in `training_history.csv`.
-
-> **Note:** the supplied plot covers approximately 48 epochs, whereas the documented
-> command in [Section 18](#18-train-the-model) is a 30-epoch run. Check the original
-> run's configuration or log before attributing the plot to that command.
-
-TODO: add the epoch of the best checkpoint, final train/validation loss, and
-best validation Car AP from `training_history.csv`.
 
 ## 9. Discussion and limitations
 
