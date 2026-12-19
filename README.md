@@ -1099,3 +1099,14 @@ Examine per-epoch losses and multiple held-out AP_R40 evaluations. Check per-cla
 imbalance, sparse/distant detections, and calibration. Avoid selecting hyperparameters
 from the hidden-label test set. Use a fresh run tag when changing learning rate or
 other substantive settings.
+
+## License
+
+The original source code in this repository is licensed under the
+[Apache License 2.0](LICENSE).
+
+This project integrates [OpenPCDet](https://github.com/open-mmlab/OpenPCDet),
+which is also licensed under Apache 2.0.
+
+The KITTI dataset remains subject to its original
+Creative Commons BY-NC-SA 3.0 license.
