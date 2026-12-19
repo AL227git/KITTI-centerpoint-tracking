@@ -1,0 +1,12 @@
+{
+  "split": "val",
+  "scene_score": 0.2,
+  "dataset_scope": "trainval",
+  "legacy_point_bins": false,
+  "matches_original_validation_split": true,
+  "iou_device": "cuda",
+  "prediction_source": "/mnt/c/Users/227/Documents/GitHub/KITTI-centerpoint-tracking/OpenPCDet/output/kitti_models/centerpoint_kitti_project/centerpoint_ap40_fp32/eval/epoch_30/val/official_ap40_epoch30/result.pkl",
+  "checkpoint": null,
+  "inference_score": null,
+  "training_loss_saved": true
+}

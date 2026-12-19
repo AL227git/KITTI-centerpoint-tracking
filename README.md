@@ -1,541 +1,365 @@
-# Independent CenterPoint-Style LiDAR 3D Object Detection on KITTI: Performance Analysis by Distance, Point Density, and Occlusion
-
-CenterPoint-style LiDAR 3D object detector for the
-[KITTI 3D Object Detection benchmark](https://www.cvlibs.net/datasets/kitti/eval_3dobject.php).
-
-This document has two parts:
-
-- **Part I: Research Presentation** describes the method, experiment, and results.
-- **Part II: Installation and Reproduction** is a step-by-step guide to set up, train, and evaluate.
-
-## Contents
-
-**Part I: Research Presentation**
-1. [Abstract](#1-abstract)
-2. [Research objectives](#2-research-objectives)
-3. [Model architecture and methodology](#3-model-architecture-and-methodology)
-4. [KITTI dataset and class distribution](#4-kitti-dataset-and-class-distribution)
-5. [Experimental configuration](#5-experimental-configuration)
-6. [Detection results](#6-detection-results)
-7. [Heading estimation results](#7-heading-estimation-results)
-8. [Training and validation loss analysis](#8-training-and-validation-loss-analysis)
-9. [Discussion and limitations](#9-discussion-and-limitations)
-10. [Conclusion](#10-conclusion)
-11. [Research figures and references](#11-research-figures-and-references)
-
-**Part II: Installation and Reproduction**
-
-12. [Repository structure](#12-repository-structure)
-13. [Hardware and software requirements](#13-hardware-and-software-requirements)
-14. [Clone the repository](#14-clone-the-repository)
-15. [Install Python and PyTorch](#15-install-python-and-pytorch)
-16. [Download and prepare KITTI](#16-download-and-prepare-kitti)
-17. [Verify the dataset](#17-verify-the-dataset)
-18. [Train the model](#18-train-the-model)
-19. [Resume training](#19-resume-training)
-20. [Run inference](#20-run-inference)
-21. [Evaluate predictions](#21-evaluate-predictions)
-22. [View checkpoints and results](#22-view-checkpoints-and-results)
-23. [Troubleshooting](#23-troubleshooting)
-
----
-
-# Part I: Research Presentation
-
-## 1. Abstract
-
-This project is an independent, from-scratch implementation of a CenterPoint-style
-LiDAR 3D object detector for the KITTI 3D Object Detection dataset. The detector
-voxelizes a LiDAR point cloud, encodes voxels into features, builds a bird's-eye-view
-(BEV) representation, and predicts object-centre heatmaps with 3D box attributes for
-three classes: Car, Pedestrian, and Cyclist.
-
-Evaluation uses a fixed validation subset and a custom 101-point interpolated AP
-evaluator, broken down by object distance, LiDAR point count, and occlusion. The
-results show strong performance on nearby, densely observed objects and a steep drop
-for distant, sparse, or occluded ones. Pedestrian heading estimation is a notable
-weakness. The reported numbers are **not** official KITTI benchmark scores.
-
-## 2. Research objectives
-
-1. Implement a CenterPoint-style 3D detector end to end, independently of the
-   official CenterPoint codebase.
-2. Train and evaluate it on KITTI using a fixed, reproducible validation split.
-3. Analyse how detection quality depends on distance, point density, and occlusion.
-4. Measure heading (orientation) accuracy per class.
-5. Provide a reproducible workflow that others can run from the repository root.
-
-## 3. Model architecture and methodology
-
-Processing pipeline:
-
-1. Load a KITTI Velodyne point cloud with its annotations and calibration.
-2. Convert labels into the project's LiDAR-coordinate box representation.
-3. Divide the point cloud into voxels.
-4. Encode points into voxel features.
-5. Build a bird's-eye-view (BEV) feature representation.
-6. Predict object-centre heatmaps and 3D box attributes.
-7. Decode predictions and evaluate them on a fixed validation subset.
-
-Code organisation: `models/` (voxelization, encoders, BEV backbone, detector head),
-`training/` (target assignment, losses, trainer), `evaluation/` (KITTI and custom
-metrics).
-
-**Coordinate conventions.** The project uses LiDAR coordinates (X forward, Y left,
-Z up). KITTI camera coordinates are X right, Y down, Z forward. Coordinate and
-heading conventions must stay consistent through label conversion, target
-generation, prediction decoding, and evaluation.
-
-## 4. KITTI dataset and class distribution
-
-The project uses the **KITTI 3D Object Detection** dataset (not KITTI-360), with
-Velodyne point clouds, calibration, and labels. Detected classes:
-
-| Class | Internal class ID |
-|---|---:|
-| Car | 0 |
-| Pedestrian | 1 |
-| Cyclist | 2 |
-
-Class imbalance is an important factor when interpreting results.
-
-![Class imbalance](figures/class_imbalance.png)
-![Class distribution](figures/class_distribution_percentage.png)
-
-The official KITTI test split has no public 3D labels, so all local evaluation uses
-a held-out validation subset stored in `results/baseline/validation_indices.pt`.
-
-## 5. Experimental configuration
-
-**Training configuration (Car-focused run)**
-
-| Setting | Value |
-|---|---:|
-| Maximum epochs | 30 |
-| Batch size | 1 |
-| Optimizer | AdamW |
-| Learning rate | `3e-5` |
-| Weight decay | `5e-4` |
-| Gradient clipping | `1.0` |
-| Precision | FP32 |
-| DataLoader workers | 2 |
-| Maximum voxels | 60,000 |
-| AP evaluation interval | Every epoch |
-| Early-stopping patience | 5 epochs |
-| Minimum AP improvement | `0.001` |
-
-Best checkpoint selection: validation Car AP, with mAP as tie-breaker.
-
-**Voxelization (`configs/kitti.yaml`)**
-
-| Parameter | Value |
-|---|---|
-| Voxel size | `(0.05, 0.05, 0.1)` |
-| Point-cloud range | `(-1, -40, -3, 70.4, 40, 1)` |
-| Maximum points per voxel | `5` |
-| Maximum voxels | `60,000` |
-| Input point features | `4` |
-
-**Development hardware:** Windows 11 with WSL2/Ubuntu 22.04, NVIDIA GeForce
-RTX 5070 (12 GB), Python 3.11, PyTorch 2.x, CUDA 12.8.
-
-## 6. Detection results
-
-All AP values below come from this project's **custom 101-point interpolated AP
-evaluator**, not official KITTI benchmark AP.
-
-### 6.1 AP by distance
-
-| Distance | Car | Pedestrian | Cyclist |
-|---|---:|---:|---:|
-| 0–20 m | 40.2% | 49.6% | 45.9% |
-| 20–40 m | 6.8% | 8.9% | 24.5% |
-| 40–60 m | 0.0% | 0.0% | 1.1% |
-| 60 m+ | 0.0% | 0.0% | 0.0% |
-
-![AP by distance](figures/ap_by_distance.png)
-![Recall by distance](figures/recall_by_distance.png)
-
-### 6.2 AP by LiDAR point density
-
-Point count refers to LiDAR points inside the ground-truth box.
-
-| Point count | Car | Pedestrian | Cyclist |
-|---|---:|---:|---:|
-| 0–5 | 0.0% | 0.0% | 0.0% |
-| 6–15 | 0.0% | 0.0% | 0.2% |
-| 16–50 | 0.0% | 2.2% | 10.3% |
-| 51+ | 28.2% | 52.0% | 45.2% |
-
-![AP by points](figures/ap_by_points.png)
-![Recall by points](figures/recall_by_points.png)
-
-### 6.3 AP by occlusion
-
-![AP by occlusion](figures/ap_by_occlusion.png)
-![Recall by occlusion](figures/recall_by_occlusion.png)
-
-## 7. Heading estimation results
-
-Heading error on matched detections:
-
-| Class | Mean absolute error | Median absolute error |
-|---|---:|---:|
-| Car | 5.18° | 1.86° |
-| Pedestrian | 52.55° | 20.01° |
-| Cyclist | 8.44° | 3.74° |
-
-Car and Cyclist headings are estimated well, with median errors under 4°.
-Pedestrian heading is a clear weakness: the large gap between mean (52.55°) and
-median (20.01°) suggests a heavy tail of large errors, which may include
-front/back (180°) flips. This interpretation has not been verified against the
-per-sample errors.
-
-![Heading error](figures/heading_error.png)
-![Heading accuracy within 5°, 10°, 20°](figures/heading_accuracy.png)
-
-## 8. Training and validation loss analysis
-
-![Training and validation loss](figures/training_loss.png)
-
-The plot shows training and validation loss over the recorded run. Lower training
-loss alone does not imply better detection, so loss should be read together with
-the per-epoch validation AP in `training_history.csv`.
-
-## 9. Discussion and limitations
-
-**Observations**
-
-- Performance is strongest for nearby objects (0–20 m) and objects with 51+ LiDAR
-  points, and falls sharply beyond 20 m and below 50 points.
-- Distant objects beyond 40 m are almost never detected for any class.
-- Cyclists hold up better at 20–40 m (24.5%) than Cars (6.8%) or Pedestrians (8.9%).
-- Pedestrian heading estimation is weak.
-
-**Limitations**
-
-- The AP-by-distance, point-count, and occlusion charts use a custom evaluator.
-  They are not official KITTI leaderboard scores.
-- The supplied artifacts do not provide one verified aggregate official KITTI 3D AP
-  or mAP, so none is claimed here.
-- Official KITTI test labels are hidden. Use a held-out labelled validation split
-  for local comparisons.
-- Class imbalance affects Pedestrian and Cyclist statistics.
-- The training-loss plot and the documented training command may not correspond
-  to the same run (see Section 8).
-- This is a research implementation, not a production-ready autonomous-driving system.
-
-## 10. Conclusion
-
-The project delivers a working, independent CenterPoint-style detector for KITTI
-with a reproducible training workflow and a fixed validation split. Results show
-reliable detection of near, well-observed objects and accurate Car and Cyclist
-headings, while sparse, distant, and occluded objects, and Pedestrian orientation,
-remain open problems. Natural next steps are an official-protocol KITTI evaluation,
-sparsity-aware improvements for distant objects, and better pedestrian heading
-handling.
-
-## 11. Research figures and references
-
-| Figure | What it shows |
-|---|---|
-| `figures/training_loss.png` | Training and validation loss over the recorded run |
-| `figures/ap_by_distance.png` | Custom AP by object distance |
-| `figures/ap_by_points.png` | Custom AP by LiDAR points in the ground-truth box |
-| `figures/ap_by_occlusion.png` | Custom AP by occlusion |
-| `figures/recall_by_distance.png` | Recall by distance |
-| `figures/recall_by_points.png` | Recall by point count |
-| `figures/recall_by_occlusion.png` | Recall by occlusion |
-| `figures/heading_error.png` | Mean and median heading error on matched detections |
-| `figures/heading_accuracy.png` | Heading accuracy within 5°, 10°, and 20° |
-| `figures/class_imbalance.png` | Labelled objects per class |
-| `figures/class_distribution_percentage.png` | Percentage of labels per class |
-| `figures/lidar_visualizations/` | Selected LiDAR scenes, detections, false positives, misses |
-
-**References**
-
-- [KITTI Vision Benchmark Suite: 3D Object Detection](https://www.cvlibs.net/datasets/kitti/eval_3dobject.php)
-- [PyTorch: Local Installation](https://pytorch.org/get-started/locally/)
-
----
-
-# Part II: Installation and Reproduction
-
-## 12. Repository structure
-
-Run commands from the top-level project directory (the one containing `README.md`).
+# CenterPoint on KITTI — OpenPCDet integration
+
+This revision uses the **official [OpenPCDet](https://github.com/open-mmlab/OpenPCDet)**
+framework for 3D LiDAR object detection on KITTI Object Detection. It preserves
+the original project, figures, results, and handwritten model for research comparison.
+The old reproduction guide is in [README_LEGACY.md](README_LEGACY.md).
+
+The new workflow calls OpenPCDet for dataset preprocessing/augmentation, voxelization,
+sparse 3D backbone, BEV backbone, CenterHead targets/losses, training, box decoding,
+GPU NMS, and KITTI-format evaluation. It does not call the handwritten model or use
+its weights. The supplied archive contains no KITTI images/point clouds, trained
+OpenPCDet checkpoints, or upstream repository checkout; install those separately.
+
+## 1. Where to put the files
+
+**Recommended:** extract this updated archive beside your existing project, or merge
+its top-level `KITTI-centerpoint-tracking-main/` folder into your existing project
+root. Do not delete your existing `data/kitti`, `checkpoints`, or `results`.
+Do not put the new source inside `models/` or replace upstream model classes.
+
+If merging only the new code, copy these paths relative to your original project root:
+
+- `configs/openpcdet/centerpoint_kitti_project.yaml`
+- `configs/openpcdet/splits/train.txt` and `val.txt`
+- `scripts/openpcdet_kitti.py` (prepare/check/train/test/infer)
+- `scripts/openpcdet_analysis.py` (optional compatibility export/analysis)
+- `tests/test_openpcdet_integration.py` (CPU tests)
+- `README.md`, `README_LEGACY.md`, and optionally the updated `.gitignore`
+
+Expected layout after setup:
 
 ```text
-CenterPoint-KITTI/
-├── checkpoints/                 # Training checkpoints and logs (created by training)
+KITTI-centerpoint-tracking-main/
 ├── configs/
-│   └── kitti.yaml                # Main model/data configuration
-├── data/
-│   └── kitti/                    # KITTI data (download separately; do not commit)
-│       ├── training/
-│       │   ├── calib/
-│       │   ├── image_2/
-│       │   ├── label_2/
-│       │   └── velodyne/
-│       └── testing/
-│           ├── calib/
-│           ├── image_2/
-│           └── velodyne/
-├── datasets/                     # Dataset loading, labels, calibration, transforms
-├── evaluation/                   # KITTI and custom evaluation metrics
-├── figures/                      # Result charts and LiDAR visualizations
-├── models/                       # Voxelization, encoders, BEV backbone, detector head
-├── results/
-│   ├── baseline/
-│   │   └── validation_indices.pt # Fixed validation split
-│   └── predictions/              # Example KITTI-format predictions
+│   ├── kitti.yaml                         # legacy
+│   └── openpcdet/
+│       ├── centerpoint_kitti_project.yaml  # edit this for the new experiment
+│       └── splits/{train,val}.txt
 ├── scripts/
-│   ├── train.py
-│   ├── inference.py
-│   ├── evaluate.py
-│   ├── visualize.py
-│   └── check_dataset.py
-├── tests/
-├── training/                     # Target assignment, losses, trainer
-├── pyproject.toml
+│   ├── openpcdet_kitti.py                  # new entry point
+│   ├── openpcdet_analysis.py
+│   └── train.py, inference.py, ...        # original baseline only
+├── data/kitti/
+│   ├── training/{velodyne,calib,label_2,image_2}/
+│   └── testing/{velodyne,calib,image_2}/   # optional until official test
+├── OpenPCDet/                            # clone the upstream repository here
+│   ├── data/kitti_centerpoint_project/    # generated; links to your dataset
+│   ├── pcdet/
+│   ├── tools/cfgs/kitti_models/centerpoint_kitti_project.yaml  # generated
+│   └── output/kitti_models/centerpoint_kitti_project/
+├── models/, training/, datasets/, evaluation/ # original baseline and research metrics
+├── results/
 └── README.md
 ```
 
-Directories such as `checkpoints/`, voxel caches, and generated evaluation outputs
-are created when you run the corresponding workflows. KITTI itself must be
-downloaded separately.
+The launcher always runs the upstream tools from the appropriate working directory.
+The preparation command copies the YAML into the upstream checkout and creates a
+separate data staging directory with symlinks, so neither your original data nor
+OpenPCDet's default KITTI ImageSets are overwritten.
 
-## 13. Hardware and software requirements
+## 2. Install OpenPCDet (Linux/WSL2)
 
-- Python 3.11
-- PyTorch 2.x with a CUDA-enabled build (CUDA 12.8 in the development environment)
-- NVIDIA GPU for practical training
-- Conda or another Python environment manager
+Use the WSL2 Ubuntu shell or native Linux with an NVIDIA CUDA GPU. In the original
+README you list an RTX 5070 (12 GB), WSL2, and CUDA 12.8. The commands below are for
+that setup; use a clean environment rather than changing your working legacy one.
 
-The development machine (Windows 11 + WSL2/Ubuntu 22.04, RTX 5070 12 GB) is an
-example, not a requirement. CPU execution may be useful for checks, but full
-training will be much slower.
-
-## 14. Clone the repository
+From the project root:
 
 ```bash
-git clone <REPOSITORY_URL>
-cd CenterPoint-KITTI
-ls
+git clone https://github.com/open-mmlab/OpenPCDet.git OpenPCDet
+git -C OpenPCDet rev-parse HEAD  # record this commit with each experiment
+python3.11 -m venv .venv-openpcdet
+source .venv-openpcdet/bin/activate
+python -m pip install --upgrade pip wheel setuptools ninja
+nvidia-smi
+nvcc --version
 ```
 
-Replace `<REPOSITORY_URL>` with the clone URL from the hosting page. If you
-downloaded a ZIP, extract it and open a terminal in the `CenterPoint-KITTI`
-directory. You should see `README.md`, `pyproject.toml`, and folders such as
-`datasets/`, `models/`, `scripts/`, and `training/`.
+If Python 3.11 is unavailable, install it and its venv package or use an equivalent
+Python 3.11 conda environment. Install the CUDA **toolkit** (including nvcc), not
+just the PyTorch runtime. For WSL2 use the Windows NVIDIA driver and Linux CUDA
+toolkit; do not replace the WSL GPU driver with a Linux display driver.
 
-## 15. Install Python and PyTorch
+### RTX 5070 / CUDA 12.8
+
+The RTX 50 series uses Blackwell (compute capability 12.0). Use a Blackwell-enabled
+PyTorch wheel and matching toolkit. For example:
 
 ```bash
-conda create -n centerpoint-kitti python=3.11 -y
-conda activate centerpoint-kitti
+python -m pip install torch==2.7.1 torchvision==0.22.1 --index-url https://download.pytorch.org/whl/cu128
+python -m pip install "numpy==1.26.4" "numba" "llvmlite" "PyYAML" easydict tensorboardX scikit-image tqdm SharedArray scipy opencv-python
+export CUDA_HOME=/usr/local/cuda-12.8   # adjust if nvcc is elsewhere
+export PATH="$CUDA_HOME/bin:$PATH"
+export TORCH_CUDA_ARCH_LIST="12.0"
+export MAX_JOBS=4
 ```
 
-Install PyTorch using the command from the
-[official PyTorch selector](https://pytorch.org/get-started/locally/), then install
-the project:
+**Important — spconv/cumm are the main hardware-dependent blocker.**
+OpenPCDet's voxel CenterPoint requires a GPU-capable spconv 2.x build. The official
+spconv installation matrix does not list native sm_120 support in its older CUDA
+12.0 wheels: installing `spconv-cu120` blindly on RTX 5070 is not a validated
+solution. Use a compatible CUDA 12.8/sm_120 build of both cumm and spconv
+(the source-build guidance is linked below), or a compatible CUDA GPU/environment.
+Remove conflicting CPU/other-CUDA spconv and cumm packages in this new environment
+before installing the matching pair. Do not proceed until the diagnostic below passes.
+
+- Official [spconv install / source compilation](https://github.com/traveller59/spconv#install).
+- Blackwell-specific [spconv compatibility issue #746](https://github.com/traveller59/spconv/issues/746),
+  with source-build reports and discussion, including a
+  [community CUDA 12.8 build reference](https://github.com/davidzha712/spconv-blackwell-cu128).
+  These are community workarounds, not verified by this project; review source/build
+  instructions before executing them. A working sparse-convolution training/backward
+  pass is required, not merely successful imports.
+- [PyTorch Blackwell support](https://pytorch.org/blog/pytorch-2-7/).
+- Follow [OpenPCDet installation](https://github.com/open-mmlab/OpenPCDet/blob/master/docs/INSTALL.md)
+  for its dependencies and toolkit compatibility.
+
+After installing the compatible spconv/cumm pair:
 
 ```bash
-python -m pip install --upgrade pip
-python -m pip install -e .
+cd OpenPCDet
+python -m pip install -v --no-build-isolation -e .
+cd ..
+python scripts/openpcdet_kitti.py check
 ```
 
-If editable installation reports missing dependency or build configuration,
-inspect `pyproject.toml` and install the listed dependencies. Do not overwrite the
-compatible PyTorch/CUDA build you selected.
+The check tests OpenPCDet imports, CUDA, sparse convolution forward/backward and
+rotated GPU NMS. A successful result is a necessary preflight; actual full
+CenterPoint training and KITTI evaluation are the next checks. If installing the
+latest OpenPCDet master in a newer PyTorch environment fails to compile, consult
+the upstream issue tracker for the relevant compiler/API error. The launcher
+targets the upstream 0.6-style API as found on master, not an arbitrary fork.
 
-Verify the installation:
+**Different/familiar hardware:** on older CUDA GPUs such as Ampere/Ada, a compatible
+PyTorch/CUDA 11.8 environment and `pip install spconv-cu118` is an alternative
+based on the spconv install matrix. Match the local toolkit, PyTorch wheel,
+spconv/cumm, driver and GPU architecture; don't use this CUDA 11.8 option on RTX 5070.
+
+## 3. Prepare KITTI
+
+Download the [KITTI 3D Object Detection dataset](https://www.cvlibs.net/datasets/kitti/eval_object.php?obj_benchmark=3d):
+Velodyne point clouds, camera 2 images, calibration, training labels. Arrange the
+directories as shown in section 1. Image PNGs are needed for the upstream KITTI
+loader (image dimensions and camera FOV), even though the model inputs are LiDAR.
+No road planes are required because the config disables road-plane GT sampling.
+
+This is KITTI Object Detection, not KITTI Tracking sequence-format data or KITTI-360.
+The original saved `results/baseline/validation_indices.pt` contains exactly 7,481
+training-frame IDs and 1,497 validation indices. The new text files are extracted
+from it without changing the split: 5,984 train, 1,497 validation. No train/val
+overlap. The original order of validation IDs is retained.
 
 ```bash
-python --version
-python -c "import torch; print('PyTorch:', torch.__version__); print('CUDA available:', torch.cuda.is_available()); print('GPU:', torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'CPU')"
+python scripts/openpcdet_kitti.py prepare --root data/kitti --workers 4
 ```
 
-If CUDA is unavailable, fix the PyTorch/driver installation before GPU training.
-
-## 16. Download and prepare KITTI
-
-Download the **KITTI 3D Object Detection** data from the
-[official benchmark page](https://www.cvlibs.net/datasets/kitti/eval_3dobject.php).
-Training and validation need:
-
-- Velodyne point clouds
-- Camera calibration files
-- Training labels
-- Left colour images (`image_2`), optional, for image files and visualisation tools
+For a dataset elsewhere, supply an absolute path. To use an existing OpenPCDet
+checkout pass `--pcdet /path/to/OpenPCDet` **before** the command:
 
 ```bash
-mkdir -p data/kitti/training/{calib,image_2,label_2,velodyne}
-mkdir -p data/kitti/testing/{calib,image_2,velodyne}
+python scripts/openpcdet_kitti.py --pcdet /path/to/OpenPCDet prepare --root /path/to/kitti
 ```
 
-Extract the files into the matching folders. File stems must align across folders,
-for example frame `000123`:
+The prepare command verifies the original split and all required files, writes
+ImageSets, calls OpenPCDet's `create_kitti_infos` and creates a **train-only**
+GT database. It supports training-only downloads; if testing/ is added later,
+rerun with `--rebuild`. It will refuse mismatching/missing frame IDs rather than
+silently change the research split. Re-run with `--rebuild` after changing the YAML.
+If you relocate your dataset and the old staging symlink points elsewhere, move
+the generated staging directory aside and run prepare again. No raw data is copied.
 
+Outputs under `OpenPCDet/data/kitti_centerpoint_project/` include:
+`ImageSets/`, `kitti_infos_train.pkl`, `kitti_infos_val.pkl`,
+`kitti_infos_trainval.pkl`, `kitti_infos_test.pkl`, `kitti_dbinfos_train.pkl`,
+`gt_database/`, and `prepared.json`.
+
+## 4. Train CenterPoint
+
+First run the included CPU integration checks, then a separate one-epoch GPU run
+(the latter processes the full training split and also tests real model/evaluator
+compatibility; it is not an accuracy comparison):
+
+```bash
+python -m unittest discover -s tests -p test_openpcdet_integration.py -v
+
+CUDA_VISIBLE_DEVICES=0 python scripts/openpcdet_kitti.py train \
+  --epochs 1 --batch-size 1 --workers 2 --tag smoke
+```
+
+Full training from scratch, using a fresh tag:
+
+```bash
+CUDA_VISIBLE_DEVICES=0 python scripts/openpcdet_kitti.py train \
+  --epochs 30 --batch-size 1 --workers 2 --tag centerpoint_kitti
+```
+
+The YAML is adapted from OpenPCDet's Waymo-style voxel CenterPoint config for
+the KITTI data contract. It uses:
+- 3 classes: Car, Pedestrian, Cyclist (one head per class).
+- KITTI front-facing/FOV LiDAR inputs, x/y/z/intensity; range
+  `[0, -40, -3, 70.4, 40, 1]` metres, voxel size `[0.05, 0.05, 0.1]` m.
+- MeanVFE, VoxelResBackBone8x, HeightCompression, BaseBEVBackbone, CenterHead.
+- Downsampling/feature map stride 8; 8 regression codes (center xy, center z, dimensions,
+  cosine/sine yaw). KITTI does not supply velocity; no velocity prediction.
+- Train-only GT sampling, flip/rotation/scaling; Adam one-cycle (peak LR 0.001),
+  30 epochs, batch size 1 per GPU, FP32 native training, NMS IoU 0.2 and score
+  threshold 0.1. These are starting settings, not tuned or benchmark-validated.
+
+OpenPCDet writes checkpoint files by epoch and evaluates the last epoch (where
+supported by its train entry point). Use a new tag for each new run. The new
+configuration differs from the old manual model in range, FOV filtering,
+backbone stride, augmentation, optimizer and decoding, and should be trained
+from scratch. Use the same split and evaluation definition for fair comparison.
+
+Checkpoints:
 ```text
-training/velodyne/000123.bin
-training/label_2/000123.txt
-training/calib/000123.txt
-training/image_2/000123.png
+OpenPCDet/output/kitti_models/centerpoint_kitti_project/centerpoint_kitti/ckpt/
+    checkpoint_epoch_1.pth
+    ...
+    checkpoint_epoch_30.pth
 ```
 
-The test split has no public 3D labels. Do not create fake `label_2` files for it,
-and keep it separate from training and validation data.
+Inspect saved logs, TensorBoard files, and validation evaluation logs in the run
+directory. The launcher keeps up to 30 checkpoints by default (`--keep 5` for
+less disk use). If memory runs out, keep batch size 1, reduce workers, and consider
+lower voxel limits/coarser voxel size as a *new* experiment after editing the YAML
+and rebuilding preparation. Do not report the smoke model as a trained result.
 
-**Important:** do not upload KITTI data to this repository unless you have
-confirmed redistribution is permitted. Keep it local and add it to `.gitignore`.
-
-## 17. Verify the dataset
+### Resume (same experiment and same architecture)
 
 ```bash
-test -d data/kitti/training/velodyne && echo "LiDAR folder found"
-test -d data/kitti/training/label_2 && echo "Label folder found"
-test -d data/kitti/training/calib && echo "Calibration folder found"
-test -f results/baseline/validation_indices.pt && echo "Validation split found"
+python scripts/openpcdet_kitti.py train --tag centerpoint_kitti \
+  --epochs 30 --batch-size 1 --workers 2 \
+  --ckpt OpenPCDet/output/kitti_models/centerpoint_kitti_project/centerpoint_kitti/ckpt/checkpoint_epoch_10.pth
 ```
 
-Keep the fixed split `results/baseline/validation_indices.pt` unchanged when
-comparing experiments.
+`--epochs 30` is the target total epoch count, not 30 additional epochs.
+Use only a genuine checkpoint from the same OpenPCDet experiment and same
+configuration. Original manually written model checkpoints cannot be loaded into
+this architecture directly.
+
+## 5. Test and evaluate the trained model
+
+Set the path to the checkpoint you actually trained:
 
 ```bash
-python scripts/check_dataset.py --help   # then run with the dataset-root argument; root is data/kitti
-python scripts/train.py --help
-pytest
+CKPT=OpenPCDet/output/kitti_models/centerpoint_kitti_project/centerpoint_kitti/ckpt/checkpoint_epoch_30.pth
+
+python scripts/openpcdet_kitti.py test --split val --tag centerpoint_kitti \
+  --ckpt "$CKPT" --batch-size 1 --workers 2 --eval-tag official
 ```
 
-If tests report missing optional dependencies, install those declared by the project.
+This evaluates on the same labeled 1,497 validation frames. OpenPCDet writes KITTI
+AP_R40 and other available 3D/BEV/2D/AOS/recall metrics to its evaluation log.
+Choose the best checkpoint on validation, not on official test. Because this is the
+project's original split, the metrics are not directly comparable to results on
+the usual published KITTI train/val split.
 
-## 18. Train the model
-
-Start a fresh experiment from the repository root:
-
-```bash
-python scripts/train.py \
-    --root data/kitti \
-    --epochs 30 \
-    --batch-size 1 \
-    --lr 3e-5 \
-    --workers 2 \
-    --output checkpoints/car_v3 \
-    --device cuda \
-    --grad-clip 1.0 \
-    --max-voxels 60000 \
-    --split-file results/baseline/validation_indices.pt \
-    --patience 5 \
-    --min-delta 0.001 \
-    --eval-ap-every 1
-```
-
-### Optional voxel cache
-
-The development workflow used a cache at `data/kitti/voxel_cache_60000/`. A cache
-must match the voxel size, point-cloud range, maximum points per voxel, and other
-voxelization settings. Never reuse one built with different settings. The
-cache-generation command is not specified here, so check the preprocessing utility
-in your checkout before using `--voxel-cache`. If you have no compatible cache,
-omit the argument.
-
-## 19. Resume training
-
-```bash
-python scripts/train.py \
-    --root data/kitti \
-    --checkpoint checkpoints/car_v3/centerpoint_last.pth \
-    --output checkpoints/car_v3
-```
-
-Keep the same architecture and a compatible training configuration. If you change
-the architecture or voxel settings, start a new experiment directory.
-
-## 20. Run inference
-
-Display the options supported by your checkout:
-
-```bash
-python scripts/inference.py --help
-python scripts/visualize.py --help
-```
-
-Use the best checkpoint:
-
+Expected output:
 ```text
-checkpoints/car_v3/centerpoint_best.pth
+OpenPCDet/output/kitti_models/centerpoint_kitti_project/centerpoint_kitti/
+└── eval/epoch_30/val/official/
+    ├── log_eval_*.txt
+    ├── result.pkl
+    └── final_result/data/000xxx.txt (official KITTI camera label format)
 ```
 
-Use the testing split only for prediction generation, since its labels are hidden.
-Example KITTI-format predictions from a previous run are in
-`results/predictions/car_v3/`. They are examples, not a substitute for running
-inference with your own checkpoint.
+For a different checkpoint or rerun, use a different `--eval-tag` if the target
+folder already exists. To evaluate an earlier checkpoint, change `CKPT` above.
 
-## 21. Evaluate predictions
+### Official unlabeled test split
+
+After downloading `testing/` and preparing it, run:
 
 ```bash
-python scripts/evaluate.py --help
+python scripts/openpcdet_kitti.py test --split test --tag centerpoint_kitti \
+  --ckpt "$CKPT" --batch-size 1 --workers 2 --eval-tag official
 ```
 
-Take the exact options from this output; this guide deliberately does not invent
-undocumented flags. Evaluate only against labelled data (the fixed validation
-split). Results from the project's custom evaluator are not official KITTI scores.
+The official test set does not have publicly available 3D annotations; predictions
+are exported beneath `eval/epoch_30/test/official/final_result/data/` for possible
+KITTI submission. Local AP is available only on the labeled validation split.
 
-## 22. View checkpoints and results
-
-Training outputs are written under `--output`:
-
-```text
-checkpoints/car_v3/
-├── centerpoint_1.pth
-├── centerpoint_2.pth
-├── ...
-├── centerpoint_best.pth
-├── centerpoint_last.pth
-├── training_history.csv
-└── ap_evaluations/
-```
-
-| Output | Meaning |
-|---|---|
-| `centerpoint_best.pth` | Best validation Car AP |
-| `centerpoint_last.pth` | Most recent checkpoint; use for resuming |
-| `centerpoint_N.pth` | Checkpoint after epoch N |
-| `training_history.csv` | Per-epoch metrics and learning rate |
-| `ap_evaluations/` | Per-epoch evaluation outputs |
+### Single-frame inference
 
 ```bash
-column -s, -t < checkpoints/car_v3/training_history.csv | less -S
+python scripts/openpcdet_kitti.py infer --split val --sample-id 006002 \
+  --ckpt "$CKPT" --output results/openpcdet/frame_006002
 ```
 
-Training may stop before the maximum epoch because early stopping is enabled.
-Charts and LiDAR visualisations are in `figures/` (see Section 11).
+This uses the same model, preprocessing and native KITTI conversion as full
+evaluation; it writes a KITTI-format text file and `result.pkl` without requiring
+an interactive GUI. The frame must belong to the requested split.
 
-## 23. Troubleshooting
+## 6. Preserve your existing research analysis (optional)
 
-**The dataset checker cannot find files**
-- Run commands from the repository root.
-- Make sure files are directly in `data/kitti/training/`, not in an extra nested folder.
-- Confirm point cloud, label, and calibration files share matching numeric names.
+The old evaluation functions expect LiDAR center coordinates and 9-field text
+records, not OpenPCDet's official KITTI camera-coordinate 16-field records.
+The new optional converter uses native `boxes_lidar`, scores and class names
+from OpenPCDet's `result.pkl`, preserving geometric centers, l/w/h and yaw.
+It creates one file per frame (including empty detections) without another
+decoder or NMS. Use only trusted result files generated locally (pickle format).
 
-**The fixed validation split is missing**
-- Confirm `results/baseline/validation_indices.pt` is in your checkout.
-- If not, do not silently create a different split and compare it with the supplied
-  results. Create and document a new split using the project's supported workflow.
+```bash
+python scripts/openpcdet_analysis.py \
+  --result OpenPCDet/output/kitti_models/centerpoint_kitti_project/centerpoint_kitti/eval/epoch_30/val/official/result.pkl \
+  --output results/openpcdet/epoch_30_analysis --root data/kitti --analyze --threshold 0.2
+```
 
-**CUDA is unavailable**
-- Check `nvidia-smi` on NVIDIA systems.
-- Confirm the PyTorch build supports the CUDA runtime for your driver.
-- Reinstall PyTorch with the official selector if they are incompatible.
+This writes:
+- `results/openpcdet/epoch_30_analysis/predictions/*.txt` — legacy-compatible
+  LiDAR-coordinate predictions; no extra filtering.
+- `custom_metrics/metrics.json` — original custom AP/precision/recall.
+- `custom_metrics/stratified_metrics.csv` — original distance, density, occlusion breakdown.
+- `custom_metrics/heading_metrics.json` — original orientation errors.
+- `custom_metrics/analysis_metadata.json` — score threshold and evaluation split.
 
-**A checkpoint fails to load**
-- Confirm it belongs to this model implementation.
-- Confirm architecture and configuration match the checkpoint's training run.
-- Start a new experiment after incompatible architecture changes.
+Omit `--analyze` to export predictions only. The custom threshold defaults to 0.2,
+matching the original config; the upstream score threshold of 0.1 is applied first.
+For fair research comparisons, use the same effective score threshold and evaluator
+for both models. The original custom evaluation includes its previous definitions
+and limitations, including stratum handling; the official KITTI AP is a separate metric.
+Do not mix official and custom predictions or AP. The old results and figures have
+not been regenerated, and the new program does not overwrite them.
 
-**Validation loss and AP do not improve**
-- Review both training and validation metrics; lower training loss alone does not
-  mean better detection.
-- Keep the validation split and evaluation settings fixed.
-- Check class imbalance, distance, point density, and occlusion when interpreting results.
+## 7. Troubleshooting and validation status
+
+- **ModuleNotFoundError: pcdet/spconv:** activate the new environment, install
+  matching sparse-convolution dependencies and compile OpenPCDet in that environment.
+- **CUDA error / invalid device function / no kernel image:** check architecture and
+  CUDA toolkit/wheel compatibility. On RTX 50 series verify native sm_120 support
+  for PyTorch, spconv/cumm, and OpenPCDet's compiled operators. Run `check` again.
+- **KITTI AP evaluator CUDA/Numba errors:** official KITTI evaluator uses CUDA for
+  rotated IoU; verify Numba/CUDA toolkit/driver compatibility. This is distinct
+  from whether training can execute.
+- **Missing PNG or calibration:** use the official KITTI Object Detection layout,
+  not a tracking dataset. KITTI test labels are not required.
+- **No prepared data:** rerun prepare; only training files and the optional testing
+  directory are linked. Metadata is rebuilt with the native API.
+- **Checkpoint shape mismatch:** use a new OpenPCDet .pth from this same architecture,
+  not a manually implemented checkpoint.
+- **Out of memory:** see training section. Changing YAML requires a new experiment;
+  do not resume an incompatible checkpoint.
+- **Existing result directory:** use a new tag/eval tag/output to avoid overwriting.
+- `python scripts/openpcdet_kitti.py --help` lists all commands.
+
+The source was checked against upstream OpenPCDet documentation/configuration
+and its KITTI dataset and testing interfaces. Six CPU-only tests of configuration,
+split integrity, staging/command assembly and prediction conversion passed.
+The OpenPCDet checkout, CUDA GPU, spconv, PyTorch and raw dataset were not available
+in the editing environment, so actual GPU compilation, training, evaluation and
+accuracy have **not** been verified. Run the diagnostic and a 1-epoch smoke test
+on your machine first. No new accuracy, timing or trained weights are claimed.
+
+This revision focuses on **3D detection**; it does not add a multi-object tracking
+model or KITTI Tracking benchmark evaluation.
+
+## References
+
+- [OpenPCDet official repository](https://github.com/open-mmlab/OpenPCDet)
+- [OpenPCDet dataset preparation, training and testing](https://github.com/open-mmlab/OpenPCDet/blob/master/docs/GETTING_STARTED.md)
+- [OpenPCDet upstream CenterPoint configuration (Waymo)](https://github.com/open-mmlab/OpenPCDet/blob/master/tools/cfgs/waymo_models/centerpoint.yaml)
+- [OpenPCDet KITTI dataset configuration](https://github.com/open-mmlab/OpenPCDet/blob/master/tools/cfgs/dataset_configs/kitti_dataset.yaml)
+- [KITTI adaptation discussion](https://github.com/open-mmlab/OpenPCDet/issues/750)
+- [CenterPoint paper](https://arxiv.org/abs/2006.11275)

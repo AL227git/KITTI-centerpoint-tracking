@@ -9,3 +9,7 @@ outputs/
 *.egg-info/
 .vscode/
 backups/
+# New framework checkout and environment
+/OpenPCDet/
+/.venv-openpcdet/
+/results/openpcdet/

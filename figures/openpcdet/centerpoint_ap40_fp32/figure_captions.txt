@@ -1,0 +1,37 @@
+Analysis split: val (1497 frames); dataset population: trainval.
+
+AP figures: custom 101-point interpolated 3D AP with same-class IoU 0.70 Car and 0.50 Pedestrian/Cyclist. Extra AP_R40_diagnostic CSV column uses 40 recall samples but is NOT official KITTI AP40.
+
+Recall: TP / ground truth; confidence-ranked predictions. Unmatched predictions are counted in every stratum for comparability with the original project; matches to other strata are ignored.
+
+Point bins: inclusive integer bins 0–5, 6–15, 16–50, 51+, correcting earlier gaps.
+
+Heading: absolute directed wrapped yaw difference in degrees for greedy one-to-one matched detections.
+
+Scene selection: score ≥ 0.20; class-specific 3D IoU; native OpenPCDet postprocessing (no extra NMS); six unique scenes when candidates exist. Training loss is from available native logs; validation loss is not produced by standard evaluation.
+
+IoU backend: OpenPCDet cuda. Original validation split match: True. The optional official_3d_ap40.png is read from successful native KITTI evaluation logs only; stratified AP is not official.
+
+ap_by_distance.png: Custom AP101 by planar distance to ground-truth object. Labels show percent and ground-truth count.
+
+recall_by_distance.png: Recall by planar distance to ground-truth object. Labels show percent and ground-truth count.
+
+ap_by_points.png: Custom AP101 by lidar points inside ground-truth box. Labels show percent and ground-truth count.
+
+recall_by_points.png: Recall by lidar points inside ground-truth box. Labels show percent and ground-truth count.
+
+ap_by_occlusion.png: Custom AP101 by kitti ground-truth occlusion level. Labels show percent and ground-truth count.
+
+recall_by_occlusion.png: Recall by kitti ground-truth occlusion level. Labels show percent and ground-truth count.
+
+class_imbalance.png: Labeled target-class counts in the indicated dataset population.
+
+class_distribution_percentage.png: Share of target-class labels.
+
+heading_error.png: Mean and median directed yaw error for matched detections.
+
+heading_accuracy.png: Percent of matched detections within 5°, 10°, and 20°.
+
+training_loss.png: Mean training loss per completed epoch when recoverable; no validation loss is fabricated.
+
+lidar_visualizations/selected_samples.csv: Selection reasons and full frame counts from actual matched predictions.
