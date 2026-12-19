@@ -1099,12 +1099,3 @@ Examine per-epoch losses and multiple held-out AP_R40 evaluations. Check per-cla
 imbalance, sparse/distant detections, and calibration. Avoid selecting hyperparameters
 from the hidden-label test set. Use a fresh run tag when changing learning rate or
 other substantive settings.
-
-**Figures do not appear on GitHub**
-
-The Markdown links in Part I point to the exact new PNG filenames reported by the
-successful `centerpoint_ap40_fp32` generation run. Commit those PNGs and their
-relative directory structure with the updated README (only if redistribution is
-permitted). If you regenerate results for a different run tag, update the figure
-links, reported results, and checkpoint provenance together. Do not substitute
-legacy PNGs for the new model's results.
